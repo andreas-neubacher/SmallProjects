@@ -1,0 +1,9 @@
+{
+  "title": "Expenses",
+  "fields": [
+    { "name": "date", "label": "Date", "type": "date" },
+    { "name": "note", "label": "Note", "type": "text", "required": true },
+    { "name": "category", "label": "Category", "type": "select", "options": ["Food", "Travel", "Other"] },
+    { "name": "tags", "label": "Tags", "type": "multiselect", "options": ["Work", "Private", "Refundable"] }
+  ]
+}

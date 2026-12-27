@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV Form</title>
+<style>
+  :root { --accent:#2563eb; --bg:#f4f5f7; --border:#c9ced6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.4 system-ui,sans-serif; background:var(--bg); color:#111; }
+  main { max-width:640px; margin:0 auto; padding:12px; }
+  section { background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; }
+  h1 { font-size:1.2rem; margin:0 0 8px; }
+  label.f { display:block; font-weight:600; margin:10px 0 4px; }
+  input[type=text], input[type=date], textarea, select {
+    width:100%; padding:10px; font-size:16px; border:1px solid var(--border); border-radius:8px; background:#fff; }
+  .opts label { display:flex; align-items:center; gap:8px; padding:8px 4px; font-weight:400; }
+  .opts input { width:20px; height:20px; }
+  button { font-size:16px; padding:12px 16px; border:0; border-radius:8px; background:var(--accent); color:#fff; margin-top:12px; }
+  button.sec { background:#e5e7eb; color:#111; }
+  #status { margin-top:8px; font-size:.9rem; min-height:1.2em; }
+  .err { color:#b91c1c; } .ok { color:#15803d; }
+  .row { display:flex; gap:8px; align-items:end; }
+  .row > div { flex:1; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Settings</h1>
+    <div class="row">
+      <div><label class="f" for="formName">Form definition (JSON)</label>
+      <input type="text" id="formName" placeholder="form.json" autocapitalize="off" autocorrect="off"></div>
+      <button class="sec" id="loadBtn" type="button">Load</button>
+    </div>
+    <label class="f" for="csvName">CSV file name</label>
+    <input type="text" id="csvName" placeholder="data.csv" autocapitalize="off" autocorrect="off">
+    <input type="file" id="jsonPick" accept=".json,application/json" hidden>
+    <button class="sec" id="pickJson" type="button">Choose JSON from device…</button>
+  </section>
+
+  <section>
+    <h1 id="title">Form</h1>
+    <form id="form" novalidate></form>
+    <div id="status"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+/*
+Form definition JSON:
+{ "title": "Expenses",
+  "fields": [
+    {"name":"date","label":"Date","type":"date"},                         // default today
+    {"name":"note","label":"Note","type":"text","required":true,"multiline":false},
+    {"name":"cat","label":"Category","type":"select","options":["Food","Travel"]},
+    {"name":"tags","label":"Tags","type":"multiselect","options":["a","b"]}
+  ] }
+URL params: ?form=form.json&csv=data.csv
+*/
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let def = null;
+let csvHandle = null;   // File System Access handle, when supported
+let fallbackRows = [];  // used when the browser can't write files directly
+
+$("formName").value = params.get("form") || "form.json";
+$("csvName").value = params.get("csv") || "data.csv";
+
+function setStatus(msg, cls) { const s = $("status"); s.textContent = msg; s.className = cls || ""; }
+
+function syncUrl() {
+  const p = new URLSearchParams();
+  p.set("form", $("formName").value.trim());
+  p.set("csv", $("csvName").value.trim());
+  try { history.replaceState(null, "", "?" + p.toString()); }
+  catch (e) { /* file:// or content:// origins don't allow URL updates */ }
+}
+function todayStr() {
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
+}
+function csvCell(v) {
+  v = String(v ?? "");
+  return /[",\r\n;]/.test(v) || /^\s|\s$/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+const csvLine = arr => arr.map(csvCell).join(",") + "\r\n";
+
+function render(d) {
+  def = d;
+  $("title").textContent = d.title || "Form";
+  const f = $("form");
+  f.innerHTML = "";
+  (d.fields || []).forEach((fd, i) => {
+    const wrap = document.createElement("div");
+    const lab = document.createElement("label");
+    lab.className = "f";
+    lab.textContent = fd.label || fd.name;
+    wrap.appendChild(lab);
+    const id = "fld" + i;
+    let el;
+    switch (fd.type) {
+      case "date":
+        el = document.createElement("input"); el.type = "date"; el.value = fd.default || todayStr(); break;
+      case "select":
+        el = document.createElement("select");
+        el.add(new Option("", ""));
+        (fd.options || []).forEach(o => el.add(new Option(o, o)));
+        if (fd.default) el.value = fd.default;
+        break;
+      case "multiselect":
+        el = document.createElement("div"); el.className = "opts";
+        (fd.options || []).forEach((o, j) => {
+          const l = document.createElement("label");
+          const c = document.createElement("input"); c.type = "checkbox"; c.value = o;
+          l.append(c, document.createTextNode(o)); el.appendChild(l);
+        });
+        break;
+      default:
+        el = fd.multiline ? document.createElement("textarea") : document.createElement("input");
+        if (!fd.multiline) el.type = "text"; else el.rows = 3;
+        if (fd.default) el.value = fd.default;
+    }
+    el.id = id; el.dataset.idx = i;
+    lab.htmlFor = id;
+    wrap.appendChild(el);
+    f.appendChild(wrap);
+  });
+  const b = document.createElement("button");
+  b.type = "submit"; b.textContent = "Append to CSV";
+  f.appendChild(b);
+  const dl = document.createElement("button");
+  dl.type = "button"; dl.className = "sec"; dl.id = "dlBtn"; dl.textContent = "Download collected CSV";
+  dl.hidden = true; dl.onclick = download;
+  f.appendChild(document.createTextNode(" ")); f.appendChild(dl);
+}
+
+function values() {
+  return def.fields.map((fd, i) => {
+    const el = $("fld" + i);
+    if (fd.type === "multiselect")
+      return [...el.querySelectorAll("input:checked")].map(c => c.value).join(fd.separator || "|");
+    return el.value;
+  });
+}
+function resetForm() {
+  render(def);
+}
+
+async function loadDef(name) {
+  try {
+    const r = await fetch(name, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    render(await r.json());
+    setStatus("Loaded " + name, "ok");
+  } catch (e) {
+    setStatus("Could not load '" + name + "': " + e.message +
+      ". Use 'Choose JSON from device' if the page is opened from a local file.", "err");
+  }
+}
+
+async function appendRow(rowArr) {
+  const header = def.fields.map(f => f.name);
+  if (window.showSaveFilePicker || window.showOpenFilePicker) {
+    if (!csvHandle) {
+      // Picker lets the user select the existing CSV (or create it with the suggested name)
+      csvHandle = await window.showSaveFilePicker({
+        suggestedName: $("csvName").value.trim() || "data.csv",
+        types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }]
+      });
+    }
+    const file = await csvHandle.getFile();
+    let existing = file.size > 0 ? await file.text() : "";
+    let out = "";
+    if (!existing) out += csvLine(header);
+    else if (!/\n$/.test(existing)) out += "\r\n";
+    out += csvLine(rowArr);
+    const w = await csvHandle.createWritable({ keepExistingData: true });
+    await w.seek(file.size);
+    await w.write(out);
+    await w.close();
+    return "Appended to " + csvHandle.name;
+  }
+  fallbackRows.push(rowArr);
+  $("dlBtn").hidden = false;
+  return "This browser can't write files directly. Row stored (" + fallbackRows.length +
+    "); use 'Download collected CSV'.";
+}
+
+function download() {
+  const csv = csvLine(def.fields.map(f => f.name)) + fallbackRows.map(csvLine).join("");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+  a.download = $("csvName").value.trim() || "data.csv";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const missing = def.fields.find((fd, i) => fd.required && !values()[i]);
+  if (missing) return setStatus("Required: " + (missing.label || missing.name), "err");
+  try {
+    const msg = await appendRow(values());
+    const keepDl = !$("dlBtn").hidden;
+    resetForm();
+    if (keepDl) $("dlBtn").hidden = false;
+    setStatus(msg, "ok");
+  } catch (err) {
+    if (err.name !== "AbortError") setStatus("Save failed: " + err.message, "err");
+  }
+});
+
+$("formName").addEventListener("input", syncUrl);
+$("csvName").addEventListener("input", () => { csvHandle = null; syncUrl(); });
+$("formName").addEventListener("change", () => loadDef($("formName").value.trim()));
+$("loadBtn").onclick = () => {
+  syncUrl();
+  // fetch can't read sibling files from file:// or content:// pages, so ask for the file instead
+  if (!/^https?:$/.test(location.protocol)) $("jsonPick").click();
+  else loadDef($("formName").value.trim());
+};
+$("pickJson").onclick = () => $("jsonPick").click();
+$("jsonPick").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { render(JSON.parse(await f.text())); $("formName").value = f.name; syncUrl(); setStatus("Loaded " + f.name, "ok"); }
+  catch (err) { setStatus("Invalid JSON: " + err.message, "err"); }
+};
+
+syncUrl();
+loadDef($("formName").value.trim());
+</script>
+</body>
+</html>
