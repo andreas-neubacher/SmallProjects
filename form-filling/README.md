@@ -48,3 +48,13 @@ Both can be edited on the page; the URL is updated so it can be bookmarked again
 Browsers with the File System Access API (Chrome/Edge, desktop and Android) ask once for the CSV file and append to it directly. Other browsers (e.g. iOS Safari, Firefox) collect rows in the page and offer "Download collected CSV".
 
 If the page is opened from a local file, `fetch` of the JSON may be blocked; use "Choose JSON from device…" or serve the folder over HTTP.
+
+## Install on mobile (GitHub Pages)
+
+The page ships a web manifest, icons and a service worker, so it can be installed as an app.
+
+1. Repo Settings → Pages → Source: **GitHub Actions** (a workflow deploys on every push to `main`).
+2. Open `https://andreas-neubacher.github.io/SmallProjects/form-filling/form-filling.html?form=form.json&csv=data.csv` on the phone.
+3. Browser menu → *Install app* / *Add to Home screen*.
+
+Put your own form JSON next to the page (or use a full URL in `form`) and bookmark/install with that URL parameters.
