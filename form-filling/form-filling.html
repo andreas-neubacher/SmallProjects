@@ -37,6 +37,7 @@
     <button class="sec" id="pickCsv" type="button">Select CSV…</button>
     <input type="file" id="csvPick" accept=".csv,text/csv" hidden>
     <button class="sec" id="dlBtn" type="button" hidden>Download CSV</button>
+    <div id="formInfo"></div>
     <div id="csvInfo"></div>
   </section>
 
@@ -68,6 +69,7 @@ let csvHandle = null;   // File System Access handle, when supported
 let localCsv = null;    // {name, text}: in-app copy when the browser can't write files directly (Android)
 
 let csvName = "data.csv";
+let formFile = null;
 const STORE = "form-filling.def";
 
 // Remember the CSV file handle across launches (File System Access handles are storable in IndexedDB)
@@ -159,10 +161,14 @@ function resetForm() {
 function setDef(d, name) {
   if (!d || !Array.isArray(d.fields)) throw new Error("missing 'fields' array");
   csvName = d.csv || (name || "data").replace(/\.json$/i, "") + ".csv";
+  formFile = name || null;
   render(d);
+  showFormInfo();
 }
 
 const csvTypes = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
+
+function showFormInfo() { $("formInfo").textContent = formFile ? "Form: " + formFile : "No form selected."; }
 
 function showCsvInfo() {
   const n = csvHandle ? csvHandle.name : localCsv ? localCsv.name : null;
@@ -276,8 +282,8 @@ $("jsonPick").onchange = async e => {
 try {
   const saved = JSON.parse(localStorage.getItem(STORE));
   if (saved) { setDef(saved.def, saved.name); setStatus("Loaded " + saved.name, "ok"); }
-  else setStatus("Select a form JSON file to start.");
-} catch (e) { setStatus("Select a form JSON file to start."); }
+  else { showFormInfo(); setStatus("Select a form JSON file to start."); }
+} catch (e) { showFormInfo(); setStatus("Select a form JSON file to start."); }
 </script>
 </body>
 </html>
