@@ -39,9 +39,10 @@
   <section>
     <button class="sec" id="pickJson" type="button">Select form…</button>
     <input type="file" id="jsonPick" accept=".json,application/json" hidden>
-    <button class="sec" id="pickCsv" type="button">Select CSV…</button>
+    <button class="sec" id="pickCsv" type="button">Import CSV…</button>
     <input type="file" id="csvPick" accept=".csv,text/csv" hidden>
     <button class="sec" id="pasteBtn" type="button">Paste CSV…</button>
+    <button class="sec" id="shareBtn" type="button" hidden>Share CSV</button>
     <button class="sec" id="dlBtn" type="button" hidden>Download CSV</button>
     <div id="pasteBox" hidden>
       <textarea id="pasteText" rows="6" placeholder="Paste the CSV content here (including the header row)"></textarea>
@@ -79,8 +80,7 @@ The selected form is remembered on the device and reloaded on next start.
 */
 const $ = id => document.getElementById(id);
 let def = null;
-let csvHandle = null;   // File System Access handle, when supported
-let localCsv = null;    // {name, text}: in-app copy when the browser can't write files directly (Android)
+let localCsv = null;    // {name, text}: the app's own copy of the CSV, kept in IndexedDB
 
 let csvName = "data.csv";
 let formFile = null;
@@ -180,8 +180,6 @@ function setDef(d, name) {
   showFormInfo();
 }
 
-const csvTypes = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
-
 function showFormInfo() { $("formInfo").textContent = formFile ? "Form: " + formFile : "No form selected."; }
 
 function parseCsv(t) {
@@ -205,8 +203,7 @@ async function refreshEntries() {
   const tbl = $("entryTable");
   let text = "";
   try {
-    if (csvHandle) text = await (await csvHandle.getFile()).text();
-    else if (localCsv) text = localCsv.text;
+    if (localCsv) text = localCsv.text;
   } catch (e) { text = ""; }
   const rows = parseCsv(text.replace(/^\ufeff/, ""));
   tbl.textContent = "";
@@ -220,65 +217,12 @@ async function refreshEntries() {
 
 function showCsvInfo() {
   refreshEntries();
-  const n = csvHandle ? csvHandle.name : localCsv ? localCsv.name : null;
-  $("csvInfo").textContent = n ? "CSV: " + n + (localCsv ? " (in-app copy – use Download CSV to get the file)" : "") : "No CSV selected (Save will create one).";
-  $("dlBtn").hidden = !localCsv;
-}
-
-async function selectCsv() {
-  if (window.showOpenFilePicker) {
-    const h = (await window.showOpenFilePicker({ types: csvTypes, multiple: false }))[0];
-    try { await (await h.getFile()).text(); }
-    catch (e) {
-      // Some providers (cloud drives, Android document providers) hand out handles that can't be read back
-      setStatus("Can't read " + h.name + " in place (" + e.name + "); importing a copy instead.", "err");
-      $("csvPick").click();
-      return;
-    }
-    csvHandle = h;
-    localCsv = null;
-    await kv("put", "csv:handle", csvHandle); await kv("put", "csv:local", null);
-    showCsvInfo(); setStatus("Selected " + csvHandle.name, "ok");
-  } else {
-    $("csvPick").click(); // Android Chrome can't open files for writing; import a copy instead
-  }
-}
-
-async function ensureWritable(h) {
-  const opt = { mode: "readwrite" };
-  return (await h.queryPermission(opt)) === "granted" || (await h.requestPermission(opt)) === "granted";
+  $("csvInfo").textContent = localCsv ? "CSV: " + localCsv.name + " (stored in this app – use Share/Download to export)" : "No CSV yet (Save will create " + csvName + ").";
+  $("dlBtn").hidden = $("shareBtn").hidden = !localCsv;
 }
 
 async function appendRow(rowArr) {
   const header = def.fields.map(f => f.name);
-  if (csvHandle) {
-    if (!(await ensureWritable(csvHandle))) throw new Error("write permission denied");
-    let file, existing;
-    try { file = await csvHandle.getFile(); existing = file.size > 0 ? await file.text() : ""; }
-    catch (e) {
-      // Stale handle: file moved, deleted, replaced, or not readable by the browser any more
-      csvHandle = null;
-      await kv("put", "csv:handle", null).catch(() => {});
-      showCsvInfo();
-      throw new Error("The CSV file can't be read (" + e.name + "). Tap 'Select CSV…' to choose it again.");
-    }
-    let out = "";
-    if (!existing) out += csvLine(header);
-    else if (!/\n$/.test(existing)) out += "\r\n";
-    out += csvLine(rowArr);
-    const w = await csvHandle.createWritable({ keepExistingData: true });
-    await w.seek(file.size);
-    await w.write(out);
-    await w.close();
-    return "Appended to " + csvHandle.name;
-  }
-  // Browsers with only the save picker (Android Chrome) create files that can't be read back, so use an in-app copy there
-  if (!localCsv && window.showSaveFilePicker && window.showOpenFilePicker) {
-    csvHandle = await window.showSaveFilePicker({ suggestedName: csvName, types: csvTypes });
-    await kv("put", "csv:handle", csvHandle);
-    showCsvInfo();
-    return appendRow(rowArr);
-  }
   if (!localCsv) localCsv = { name: csvName, text: "" };
   let t = localCsv.text;
   if (!t) t = csvLine(header);
@@ -286,14 +230,23 @@ async function appendRow(rowArr) {
   localCsv.text = t + csvLine(rowArr);
   await kv("put", "csv:local", localCsv);
   showCsvInfo();
-  return "Row added to in-app copy of " + localCsv.name + ". Use 'Download CSV' to get the file.";
+  return "Saved to " + localCsv.name + " (" + (parseCsv(localCsv.text).length - 1) + " entries).";
 }
+
+const csvFile = () => new File(["\ufeff" + localCsv.text.replace(/^\ufeff/, "")], localCsv.name, { type: "text/csv" });
 
 function download() {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([localCsv.text], { type: "text/csv" }));
+  a.href = URL.createObjectURL(csvFile());
   a.download = localCsv.name;
   document.body.appendChild(a); a.click(); a.remove();
+}
+
+async function share() {
+  const f = csvFile();
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== "AbortError") setStatus("Share failed: " + e.message, "err"); }
+  } else { download(); }
 }
 
 $("form").addEventListener("submit", async e => {
@@ -310,7 +263,8 @@ $("form").addEventListener("submit", async e => {
   }
 });
 
-$("pickCsv").onclick = () => selectCsv().catch(err => { if (err.name !== "AbortError") setStatus("Select failed: " + err.message, "err"); });
+$("pickCsv").onclick = () => $("csvPick").click();
+$("shareBtn").onclick = share;
 $("dlBtn").onclick = download;
 $("csvPick").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -321,8 +275,7 @@ $("csvPick").onchange = async e => {
   }));
   try {
     localCsv = { name: f.name, text: (await readText()).replace(/^\ufeff/, "") };
-    csvHandle = null;
-    await kv("put", "csv:local", localCsv); await kv("put", "csv:handle", null);
+    await kv("put", "csv:local", localCsv);
     showCsvInfo(); setStatus("Imported " + f.name + " (" + f.size + " bytes)", "ok");
   } catch (err) {
     setStatus("Could not read " + f.name + " (" + err.name + "): " + err.message +
@@ -335,8 +288,7 @@ $("pasteOk").onclick = async () => {
   const text = $("pasteText").value.replace(/^\ufeff/, "").replace(/\r?\n/g, "\r\n");
   if (!text.trim()) return setStatus("Nothing pasted.", "err");
   localCsv = { name: csvName, text: /\n$/.test(text) ? text : text + "\r\n" };
-  csvHandle = null;
-  await kv("put", "csv:local", localCsv); await kv("put", "csv:handle", null);
+  await kv("put", "csv:local", localCsv);
   $("pasteText").value = ""; $("pasteBox").hidden = true;
   showCsvInfo(); setStatus("Using pasted CSV as " + csvName, "ok");
 };
@@ -353,8 +305,7 @@ $("jsonPick").onchange = async e => {
 };
 
 (async () => {
-  try { csvHandle = (await kv("get", "csv:handle")) || null; localCsv = (await kv("get", "csv:local")) || null; } catch (e) {}
-  if (csvHandle && !window.showOpenFilePicker) { csvHandle = null; kv("put", "csv:handle", null).catch(() => {}); } // unreadable save-picker handle from an older version
+  try { localCsv = (await kv("get", "csv:local")) || null; } catch (e) {}
   showCsvInfo();
 })();
 try {

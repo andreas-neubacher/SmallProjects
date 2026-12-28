@@ -6,12 +6,11 @@ Standalone page (`form-filling.html`) that renders a form from a JSON definition
 
 Tap **Select form…** and pick a form JSON file from the device. It is stored in the browser and loaded automatically on every start, also in the installed app.
 
-**Select CSV…** chooses the CSV to write to; **Save** then appends the entered row to it.
+The app keeps its own copy of the CSV in the browser (IndexedDB) – browsers, especially Chrome on Android, can't reliably edit existing files in place.
 
-- Desktop Chrome/Edge: the existing file is opened directly and written in place (the browser asks to allow editing once per session; choose "Allow on every visit" if offered).
-- Android Chrome (can't open files for writing): the file's content is imported into an in-app copy; **Save** appends to that copy and **Download CSV** exports the full file (the download may get a `(1)` suffix if the name exists).
-- **Paste CSV…** is a fallback when the browser refuses to read the file (`NotReadableError`): copy the file content from any text viewer and paste it; it becomes the in-app copy, named after the form's `csv` property.
-- Without a selected CSV, **Save** creates one (save dialog where supported, otherwise an in-app copy).
+- **Save** appends the entered row to the app's copy (created with the header row on first save, named after the form's `csv` property).
+- **Import CSV…** loads an existing CSV file as the app's copy (replaces the current copy). If the browser can't read the file (`NotReadableError`), use **Paste CSV…** instead: copy the content from any text viewer and paste it.
+- **Share CSV** sends the file to another app (Drive, mail, Files…) via the system share sheet; **Download CSV** saves it to the device (a `(1)` suffix is added if the name exists). Export regularly – clearing the browser data deletes the copy.
 
 The **Entries** list at the bottom of the page shows the rows of the selected CSV (oldest first) and refreshes after every save.
 
@@ -55,9 +54,7 @@ The optional top-level `"csv"` property sets the suggested CSV name; otherwise i
 
 ## Browser support
 
-Browsers with the File System Access API (Chrome/Edge, desktop and Android) ask once for the CSV file and append to it directly. Other browsers (e.g. iOS Safari, Firefox) collect rows in the page and offer "Download collected CSV".
-
-If the page is opened from a local file, `fetch` of the JSON may be blocked; use "Choose JSON from device…" or serve the folder over HTTP.
+Any modern browser (the app only needs IndexedDB and file input). **Share CSV** uses the Web Share API where available and falls back to a download.
 
 ## Install on mobile (GitHub Pages)
 
