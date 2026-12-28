@@ -14,6 +14,7 @@ The optional top-level `"csv"` property sets the suggested CSV name; otherwise i
 {
   "title": "Expenses",
   "fields": [
+    { "name": "submitted", "type": "submissiondate" },
     { "name": "date", "label": "Date", "type": "date" },
     { "name": "note", "label": "Note", "type": "text", "required": true },
     { "name": "category", "label": "Category", "type": "select", "options": ["Food", "Travel"] },
@@ -24,9 +25,10 @@ The optional top-level `"csv"` property sets the suggested CSV name; otherwise i
 
 | Property | Applies to | Meaning |
 |---|---|---|
+| `type: "submissiondate"` | – | Not shown in the form; automatically filled with the current date (`YYYY-MM-DD`) when the row is appended. Use it next to a normal `date` field to tell the date entered by the user from the submission date. |
 | `name` | all | CSV column header (required) |
 | `label` | all | Label shown in the form (defaults to `name`) |
-| `type` | all | `date`, `text`, `select`, `multiselect` (default `text`) |
+| `type` | all | `date`, `text`, `select`, `multiselect`, `submissiondate` (default `text`) |
 | `required` | all | Value must be non-empty |
 | `default` | all | Initial value (`date` defaults to today) |
 | `options` | select, multiselect | List of allowed values |

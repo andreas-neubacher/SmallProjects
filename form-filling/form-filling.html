@@ -49,7 +49,8 @@
 Form definition JSON:
 { "title": "Expenses",
   "fields": [
-    {"name":"date","label":"Date","type":"date"},                         // default today
+    {"name":"entered","label":"Date","type":"date"},                      // entered date, default today
+    {"name":"submitted","type":"submissiondate"},                         // not shown, filled with the date of entry
     {"name":"note","label":"Note","type":"text","required":true,"multiline":false},
     {"name":"cat","label":"Category","type":"select","options":["Food","Travel"]},
     {"name":"tags","label":"Tags","type":"multiselect","options":["a","b"]}
@@ -98,6 +99,7 @@ function render(d) {
   const f = $("form");
   f.innerHTML = "";
   (d.fields || []).forEach((fd, i) => {
+    if (fd.type === "submissiondate") return; // filled automatically on submit
     const wrap = document.createElement("div");
     const lab = document.createElement("label");
     lab.className = "f";
@@ -143,6 +145,7 @@ function render(d) {
 
 function values() {
   return def.fields.map((fd, i) => {
+    if (fd.type === "submissiondate") return todayStr();
     const el = $("fld" + i);
     if (fd.type === "multiselect")
       return [...el.querySelectorAll("input:checked")].map(c => c.value).join(fd.separator || "|");
