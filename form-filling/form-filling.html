@@ -178,7 +178,15 @@ function showCsvInfo() {
 
 async function selectCsv() {
   if (window.showOpenFilePicker) {
-    csvHandle = (await window.showOpenFilePicker({ types: csvTypes, multiple: false }))[0];
+    const h = (await window.showOpenFilePicker({ types: csvTypes, multiple: false }))[0];
+    try { await (await h.getFile()).text(); }
+    catch (e) {
+      // Some providers (cloud drives, Android document providers) hand out handles that can't be read back
+      setStatus("Can't read " + h.name + " in place (" + e.name + "); importing a copy instead.", "err");
+      $("csvPick").click();
+      return;
+    }
+    csvHandle = h;
     localCsv = null;
     await kv("put", "csv:handle", csvHandle); await kv("put", "csv:local", null);
     showCsvInfo(); setStatus("Selected " + csvHandle.name, "ok");
@@ -203,7 +211,7 @@ async function appendRow(rowArr) {
       csvHandle = null;
       await kv("put", "csv:handle", null).catch(() => {});
       showCsvInfo();
-      throw new Error("The CSV file is no longer accessible. Tap 'Select CSV…' to choose it again.");
+      throw new Error("The CSV file can't be read (" + e.name + "). Tap 'Select CSV…' to choose it again.");
     }
     let out = "";
     if (!existing) out += csvLine(header);
