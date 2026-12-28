@@ -309,11 +309,21 @@ $("pickCsv").onclick = () => selectCsv().catch(err => { if (err.name !== "AbortE
 $("dlBtn").onclick = download;
 $("csvPick").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  localCsv = { name: f.name, text: (await f.text()).replace(/^\ufeff/, "") };
-  csvHandle = null;
-  await kv("put", "csv:local", localCsv); await kv("put", "csv:handle", null);
+  const readText = () => f.text().catch(() => new Promise((res, rej) => {
+    const fr = new FileReader(); // second attempt with the older API
+    fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error);
+    fr.readAsText(f);
+  }));
+  try {
+    localCsv = { name: f.name, text: (await readText()).replace(/^\ufeff/, "") };
+    csvHandle = null;
+    await kv("put", "csv:local", localCsv); await kv("put", "csv:handle", null);
+    showCsvInfo(); setStatus("Imported " + f.name + " (" + f.size + " bytes)", "ok");
+  } catch (err) {
+    setStatus("Could not read " + f.name + " (" + err.name + "): " + err.message +
+      ". Try copying the file to local storage (e.g. Downloads) and select it again, or skip this and Save to start a new file.", "err");
+  }
   e.target.value = "";
-  showCsvInfo(); setStatus("Imported " + f.name, "ok");
 };
 $("pickJson").onclick = () => $("jsonPick").click();
 $("jsonPick").onchange = async e => {
