@@ -190,8 +190,8 @@ async function appendRow(rowArr) {
   const header = def.fields.map(f => f.name);
   if (csvHandle) {
     if (!(await ensureWritable(csvHandle))) throw new Error("write permission denied");
-    let file;
-    try { file = await csvHandle.getFile(); }
+    let file, existing;
+    try { file = await csvHandle.getFile(); existing = file.size > 0 ? await file.text() : ""; }
     catch (e) {
       // Stale handle: file moved, deleted, replaced, or not readable by the browser any more
       csvHandle = null;
@@ -199,7 +199,6 @@ async function appendRow(rowArr) {
       showCsvInfo();
       throw new Error("The CSV file is no longer accessible. Tap 'Select CSV…' to choose it again.");
     }
-    const existing = file.size > 0 ? await file.text() : "";
     let out = "";
     if (!existing) out += csvLine(header);
     else if (!/\n$/.test(existing)) out += "\r\n";
@@ -210,7 +209,8 @@ async function appendRow(rowArr) {
     await w.close();
     return "Appended to " + csvHandle.name;
   }
-  if (!localCsv && window.showSaveFilePicker) {
+  // Browsers with only the save picker (Android Chrome) create files that can't be read back, so use an in-app copy there
+  if (!localCsv && window.showSaveFilePicker && window.showOpenFilePicker) {
     csvHandle = await window.showSaveFilePicker({ suggestedName: csvName, types: csvTypes });
     await kv("put", "csv:handle", csvHandle);
     showCsvInfo();
@@ -270,6 +270,7 @@ $("jsonPick").onchange = async e => {
 
 (async () => {
   try { csvHandle = (await kv("get", "csv:handle")) || null; localCsv = (await kv("get", "csv:local")) || null; } catch (e) {}
+  if (csvHandle && !window.showOpenFilePicker) { csvHandle = null; kv("put", "csv:handle", null).catch(() => {}); } // unreadable save-picker handle from an older version
   showCsvInfo();
 })();
 try {
