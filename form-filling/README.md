@@ -4,6 +4,8 @@ Standalone page (`form-filling.html`) that renders a form from a JSON definition
 
 ## Usage
 
+Tap **Select form…** and pick a form JSON file from the device. It is stored in the browser and loaded automatically on every start, also in the installed app.
+
 **Select CSV…** chooses the CSV to write to; **Save** then appends the entered row to it.
 
 - Desktop Chrome/Edge: the existing file is opened directly and written in place (the browser asks to allow editing once per session; choose "Allow on every visit" if offered).
