@@ -32,16 +32,8 @@
 <body>
 <main>
   <section>
-    <h1>Settings</h1>
-    <div class="row">
-      <div><label class="f" for="formName">Form definition (JSON)</label>
-      <input type="text" id="formName" placeholder="form.json" autocapitalize="off" autocorrect="off"></div>
-      <button class="sec" id="loadBtn" type="button">Load</button>
-    </div>
-    <label class="f" for="csvName">CSV file name</label>
-    <input type="text" id="csvName" placeholder="data.csv" autocapitalize="off" autocorrect="off">
+    <button class="sec" id="pickJson" type="button">Select form…</button>
     <input type="file" id="jsonPick" accept=".json,application/json" hidden>
-    <button class="sec" id="pickJson" type="button">Choose JSON from device…</button>
   </section>
 
   <section>
@@ -62,26 +54,34 @@ Form definition JSON:
     {"name":"cat","label":"Category","type":"select","options":["Food","Travel"]},
     {"name":"tags","label":"Tags","type":"multiselect","options":["a","b"]}
   ] }
-URL params: ?form=form.json&csv=data.csv
+Optional "csv": "name.csv" in the JSON sets the suggested CSV file name.
+The selected form is remembered on the device and reloaded on next start.
 */
 const $ = id => document.getElementById(id);
-const params = new URLSearchParams(location.search);
 let def = null;
 let csvHandle = null;   // File System Access handle, when supported
 let fallbackRows = [];  // used when the browser can't write files directly
 
-$("formName").value = params.get("form") || "form.json";
-$("csvName").value = params.get("csv") || "data.csv";
+let csvName = "data.csv";
+const STORE = "form-filling.def";
+
+// Remember the CSV file handle across launches (File System Access handles are storable in IndexedDB)
+const idb = () => new Promise((res, rej) => {
+  const r = indexedDB.open("form-filling", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+async function kv(mode, key, val) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const st = db.transaction("kv", mode === "get" ? "readonly" : "readwrite").objectStore("kv");
+    const q = mode === "get" ? st.get(key) : st.put(val, key);
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  });
+}
 
 function setStatus(msg, cls) { const s = $("status"); s.textContent = msg; s.className = cls || ""; }
 
-function syncUrl() {
-  const p = new URLSearchParams();
-  p.set("form", $("formName").value.trim());
-  p.set("csv", $("csvName").value.trim());
-  try { history.replaceState(null, "", "?" + p.toString()); }
-  catch (e) { /* file:// or content:// origins don't allow URL updates */ }
-}
 function todayStr() {
   const d = new Date(), z = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`;
@@ -153,27 +153,27 @@ function resetForm() {
   render(def);
 }
 
-async function loadDef(name) {
-  try {
-    const r = await fetch(name, { cache: "no-store" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    render(await r.json());
-    setStatus("Loaded " + name, "ok");
-  } catch (e) {
-    setStatus("Could not load '" + name + "': " + e.message +
-      ". Use 'Choose JSON from device' if the page is opened from a local file.", "err");
-  }
+function setDef(d, name) {
+  if (!d || !Array.isArray(d.fields)) throw new Error("missing 'fields' array");
+  csvName = d.csv || (name || "data").replace(/\.json$/i, "") + ".csv";
+  render(d);
+  csvHandle = null;
 }
 
 async function appendRow(rowArr) {
   const header = def.fields.map(f => f.name);
   if (window.showSaveFilePicker || window.showOpenFilePicker) {
     if (!csvHandle) {
+      try { csvHandle = (await kv("get", "csv:" + csvName)) || null; } catch (e) { csvHandle = null; }
+      if (csvHandle && (await csvHandle.requestPermission({ mode: "readwrite" })) !== "granted") csvHandle = null;
+    }
+    if (!csvHandle) {
       // Picker lets the user select the existing CSV (or create it with the suggested name)
       csvHandle = await window.showSaveFilePicker({
-        suggestedName: $("csvName").value.trim() || "data.csv",
+        suggestedName: csvName,
         types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }]
       });
+      kv("put", "csv:" + csvName, csvHandle).catch(() => {});
     }
     const file = await csvHandle.getFile();
     let existing = file.size > 0 ? await file.text() : "";
@@ -197,7 +197,7 @@ function download() {
   const csv = csvLine(def.fields.map(f => f.name)) + fallbackRows.map(csvLine).join("");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
-  a.download = $("csvName").value.trim() || "data.csv";
+  a.download = csvName;
   document.body.appendChild(a); a.click(); a.remove();
 }
 
@@ -216,24 +216,23 @@ $("form").addEventListener("submit", async e => {
   }
 });
 
-$("formName").addEventListener("input", syncUrl);
-$("csvName").addEventListener("input", () => { csvHandle = null; syncUrl(); });
-$("formName").addEventListener("change", () => loadDef($("formName").value.trim()));
-$("loadBtn").onclick = () => {
-  syncUrl();
-  // fetch can't read sibling files from file:// or content:// pages, so ask for the file instead
-  if (!/^https?:$/.test(location.protocol)) $("jsonPick").click();
-  else loadDef($("formName").value.trim());
-};
 $("pickJson").onclick = () => $("jsonPick").click();
 $("jsonPick").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { render(JSON.parse(await f.text())); $("formName").value = f.name; syncUrl(); setStatus("Loaded " + f.name, "ok"); }
-  catch (err) { setStatus("Invalid JSON: " + err.message, "err"); }
+  try {
+    const d = JSON.parse(await f.text());
+    setDef(d, f.name);
+    localStorage.setItem(STORE, JSON.stringify({ name: f.name, def: d }));
+    setStatus("Loaded " + f.name, "ok");
+  } catch (err) { setStatus("Invalid form: " + err.message, "err"); }
+  e.target.value = "";
 };
 
-syncUrl();
-loadDef($("formName").value.trim());
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE));
+  if (saved) { setDef(saved.def, saved.name); setStatus("Loaded " + saved.name, "ok"); }
+  else setStatus("Select a form JSON file to start.");
+} catch (e) { setStatus("Select a form JSON file to start."); }
 </script>
 </body>
 </html>

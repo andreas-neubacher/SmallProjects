@@ -2,14 +2,11 @@
 
 Standalone page (`form-filling.html`) that renders a form from a JSON definition and appends the entered row to a CSV file. Works on mobile browsers.
 
-## URL parameters
+## Usage
 
-`form-filling.html?form=form.json&csv=data.csv`
+Tap **Select form…** and pick a form JSON file from the device. The form is stored in the browser (localStorage) and loaded automatically on every start, also in the installed app. Selecting another file replaces it. The CSV target is remembered too where the browser supports it (Chrome/Edge: asks for permission again on first save after a restart).
 
-- `form`: URL of the JSON form definition (relative to the page). Default `form.json`.
-- `csv`: CSV file name (suggested name in the save dialog). Default `data.csv`.
-
-Both can be edited on the page; the URL is updated so it can be bookmarked again.
+The optional top-level `"csv"` property sets the suggested CSV name; otherwise it is the JSON file name with `.csv`.
 
 ## JSON format
 
@@ -54,7 +51,6 @@ If the page is opened from a local file, `fetch` of the JSON may be blocked; use
 The page ships a web manifest, icons and a service worker, so it can be installed as an app.
 
 1. Repo Settings → Pages → Source: **GitHub Actions** (a workflow deploys on every push to `main`).
-2. Open `https://andreas-neubacher.github.io/SmallProjects/form-filling/form-filling.html?form=form.json&csv=data.csv` on the phone.
+2. Open `https://andreas-neubacher.github.io/SmallProjects/form-filling/form-filling.html` on the phone.
 3. Browser menu → *Install app* / *Add to Home screen*.
 
-Put your own form JSON next to the page (or use a full URL in `form`) and bookmark/install with that URL parameters.

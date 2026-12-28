@@ -1,7 +1,7 @@
 // Network-first with cache fallback so the app (and last form.json) opens offline.
-const CACHE = 'form-filling-v1';
+const CACHE = 'form-filling-v2';
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['form-filling.html', 'form.json', 'manifest.webmanifest', 'icon-192.png'])));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['form-filling.html', 'manifest.webmanifest', 'icon-192.png'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
