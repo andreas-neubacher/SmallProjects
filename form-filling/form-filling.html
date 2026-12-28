@@ -41,7 +41,12 @@
     <input type="file" id="jsonPick" accept=".json,application/json" hidden>
     <button class="sec" id="pickCsv" type="button">Select CSV…</button>
     <input type="file" id="csvPick" accept=".csv,text/csv" hidden>
+    <button class="sec" id="pasteBtn" type="button">Paste CSV…</button>
     <button class="sec" id="dlBtn" type="button" hidden>Download CSV</button>
+    <div id="pasteBox" hidden>
+      <textarea id="pasteText" rows="6" placeholder="Paste the CSV content here (including the header row)"></textarea>
+      <button id="pasteOk" type="button">Use pasted CSV</button>
+    </div>
     <div id="formInfo"></div>
     <div id="csvInfo"></div>
   </section>
@@ -321,9 +326,19 @@ $("csvPick").onchange = async e => {
     showCsvInfo(); setStatus("Imported " + f.name + " (" + f.size + " bytes)", "ok");
   } catch (err) {
     setStatus("Could not read " + f.name + " (" + err.name + "): " + err.message +
-      ". Try copying the file to local storage (e.g. Downloads) and select it again, or skip this and Save to start a new file.", "err");
+      ". Android sometimes blocks files the browser or another app created. Use \"Paste CSV…\" (open the file in any text viewer, copy all, paste), or tap Save to start a new file.", "err");
   }
   e.target.value = "";
+};
+$("pasteBtn").onclick = () => { $("pasteBox").hidden = !$("pasteBox").hidden; };
+$("pasteOk").onclick = async () => {
+  const text = $("pasteText").value.replace(/^\ufeff/, "").replace(/\r?\n/g, "\r\n");
+  if (!text.trim()) return setStatus("Nothing pasted.", "err");
+  localCsv = { name: csvName, text: /\n$/.test(text) ? text : text + "\r\n" };
+  csvHandle = null;
+  await kv("put", "csv:local", localCsv); await kv("put", "csv:handle", null);
+  $("pasteText").value = ""; $("pasteBox").hidden = true;
+  showCsvInfo(); setStatus("Using pasted CSV as " + csvName, "ok");
 };
 $("pickJson").onclick = () => $("jsonPick").click();
 $("jsonPick").onchange = async e => {

@@ -10,6 +10,7 @@ Tap **Select form…** and pick a form JSON file from the device. It is stored i
 
 - Desktop Chrome/Edge: the existing file is opened directly and written in place (the browser asks to allow editing once per session; choose "Allow on every visit" if offered).
 - Android Chrome (can't open files for writing): the file's content is imported into an in-app copy; **Save** appends to that copy and **Download CSV** exports the full file (the download may get a `(1)` suffix if the name exists).
+- **Paste CSV…** is a fallback when the browser refuses to read the file (`NotReadableError`): copy the file content from any text viewer and paste it; it becomes the in-app copy, named after the form's `csv` property.
 - Without a selected CSV, **Save** creates one (save dialog where supported, otherwise an in-app copy).
 
 The **Entries** list at the bottom of the page shows the rows of the selected CSV (oldest first) and refreshes after every save.
