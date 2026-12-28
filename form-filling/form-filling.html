@@ -34,6 +34,10 @@
   <section>
     <button class="sec" id="pickJson" type="button">Select form…</button>
     <input type="file" id="jsonPick" accept=".json,application/json" hidden>
+    <button class="sec" id="pickCsv" type="button">Select CSV…</button>
+    <input type="file" id="csvPick" accept=".csv,text/csv" hidden>
+    <button class="sec" id="dlBtn" type="button" hidden>Download CSV</button>
+    <div id="csvInfo"></div>
   </section>
 
   <section>
@@ -61,7 +65,7 @@ The selected form is remembered on the device and reloaded on next start.
 const $ = id => document.getElementById(id);
 let def = null;
 let csvHandle = null;   // File System Access handle, when supported
-let fallbackRows = [];  // used when the browser can't write files directly
+let localCsv = null;    // {name, text}: in-app copy when the browser can't write files directly (Android)
 
 let csvName = "data.csv";
 const STORE = "form-filling.def";
@@ -135,14 +139,8 @@ function render(d) {
     f.appendChild(wrap);
   });
   const b = document.createElement("button");
-  b.type = "submit"; b.value = "save"; b.textContent = "Save";
-  const pk = document.createElement("button");
-  pk.type = "submit"; pk.value = "pick"; pk.className = "sec"; pk.textContent = "Append to CSV…";
-  f.append(b, document.createTextNode(" "), pk);
-  const dl = document.createElement("button");
-  dl.type = "button"; dl.className = "sec"; dl.id = "dlBtn"; dl.textContent = "Download collected CSV";
-  dl.hidden = true; dl.onclick = download;
-  f.appendChild(document.createTextNode(" ")); f.appendChild(dl);
+  b.type = "submit"; b.textContent = "Save";
+  f.appendChild(b);
 }
 
 function values() {
@@ -162,30 +160,38 @@ function setDef(d, name) {
   if (!d || !Array.isArray(d.fields)) throw new Error("missing 'fields' array");
   csvName = d.csv || (name || "data").replace(/\.json$/i, "") + ".csv";
   render(d);
-  csvHandle = null;
 }
 
-async function appendRow(rowArr, forcePick) {
+const csvTypes = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
+
+function showCsvInfo() {
+  const n = csvHandle ? csvHandle.name : localCsv ? localCsv.name : null;
+  $("csvInfo").textContent = n ? "CSV: " + n + (localCsv ? " (in-app copy – use Download CSV to get the file)" : "") : "No CSV selected (Save will create one).";
+  $("dlBtn").hidden = !localCsv;
+}
+
+async function selectCsv() {
+  if (window.showOpenFilePicker) {
+    csvHandle = (await window.showOpenFilePicker({ types: csvTypes, multiple: false }))[0];
+    localCsv = null;
+    await kv("put", "csv:handle", csvHandle); await kv("put", "csv:local", null);
+    showCsvInfo(); setStatus("Selected " + csvHandle.name, "ok");
+  } else {
+    $("csvPick").click(); // Android Chrome can't open files for writing; import a copy instead
+  }
+}
+
+async function ensureWritable(h) {
+  const opt = { mode: "readwrite" };
+  return (await h.queryPermission(opt)) === "granted" || (await h.requestPermission(opt)) === "granted";
+}
+
+async function appendRow(rowArr) {
   const header = def.fields.map(f => f.name);
-  if (window.showSaveFilePicker || window.showOpenFilePicker) {
-    if (forcePick) csvHandle = null;
-    else if (!csvHandle) {
-      try { csvHandle = (await kv("get", "csv:" + csvName)) || null; } catch (e) { csvHandle = null; }
-      if (csvHandle) {
-        const opt = { mode: "readwrite" };
-        if ((await csvHandle.queryPermission(opt)) !== "granted" && (await csvHandle.requestPermission(opt)) !== "granted") csvHandle = null;
-      }
-    }
-    if (!csvHandle) {
-      const types = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
-      // The open picker selects an existing file; the save picker (only option on Android Chrome) creates a new one
-      // and renames it with a "(1)" suffix if the name already exists.
-      if (window.showOpenFilePicker) csvHandle = (await window.showOpenFilePicker({ types, multiple: false }))[0];
-      else csvHandle = await window.showSaveFilePicker({ suggestedName: csvName, types });
-      kv("put", "csv:" + csvName, csvHandle).catch(() => {});
-    }
+  if (csvHandle) {
+    if (!(await ensureWritable(csvHandle))) throw new Error("write permission denied");
     const file = await csvHandle.getFile();
-    let existing = file.size > 0 ? await file.text() : "";
+    const existing = file.size > 0 ? await file.text() : "";
     let out = "";
     if (!existing) out += csvLine(header);
     else if (!/\n$/.test(existing)) out += "\r\n";
@@ -196,17 +202,26 @@ async function appendRow(rowArr, forcePick) {
     await w.close();
     return "Appended to " + csvHandle.name;
   }
-  fallbackRows.push(rowArr);
-  $("dlBtn").hidden = false;
-  return "This browser can't write files directly. Row stored (" + fallbackRows.length +
-    "); use 'Download collected CSV'.";
+  if (!localCsv && window.showSaveFilePicker) {
+    csvHandle = await window.showSaveFilePicker({ suggestedName: csvName, types: csvTypes });
+    await kv("put", "csv:handle", csvHandle);
+    showCsvInfo();
+    return appendRow(rowArr);
+  }
+  if (!localCsv) localCsv = { name: csvName, text: "" };
+  let t = localCsv.text;
+  if (!t) t = csvLine(header);
+  else if (!/\n$/.test(t)) t += "\r\n";
+  localCsv.text = t + csvLine(rowArr);
+  await kv("put", "csv:local", localCsv);
+  showCsvInfo();
+  return "Row added to in-app copy of " + localCsv.name + ". Use 'Download CSV' to get the file.";
 }
 
 function download() {
-  const csv = csvLine(def.fields.map(f => f.name)) + fallbackRows.map(csvLine).join("");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
-  a.download = csvName;
+  a.href = URL.createObjectURL(new Blob([localCsv.text], { type: "text/csv" }));
+  a.download = localCsv.name;
   document.body.appendChild(a); a.click(); a.remove();
 }
 
@@ -215,16 +230,24 @@ $("form").addEventListener("submit", async e => {
   const missing = def.fields.find((fd, i) => fd.required && !values()[i]);
   if (missing) return setStatus("Required: " + (missing.label || missing.name), "err");
   try {
-    const msg = await appendRow(values(), e.submitter && e.submitter.value === "pick");
-    const keepDl = !$("dlBtn").hidden;
+    const msg = await appendRow(values());
     resetForm();
-    if (keepDl) $("dlBtn").hidden = false;
     setStatus(msg, "ok");
   } catch (err) {
     if (err.name !== "AbortError") setStatus("Save failed: " + err.message, "err");
   }
 });
 
+$("pickCsv").onclick = () => selectCsv().catch(err => { if (err.name !== "AbortError") setStatus("Select failed: " + err.message, "err"); });
+$("dlBtn").onclick = download;
+$("csvPick").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  localCsv = { name: f.name, text: (await f.text()).replace(/^\ufeff/, "") };
+  csvHandle = null;
+  await kv("put", "csv:local", localCsv); await kv("put", "csv:handle", null);
+  e.target.value = "";
+  showCsvInfo(); setStatus("Imported " + f.name, "ok");
+};
 $("pickJson").onclick = () => $("jsonPick").click();
 $("jsonPick").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -237,6 +260,10 @@ $("jsonPick").onchange = async e => {
   e.target.value = "";
 };
 
+(async () => {
+  try { csvHandle = (await kv("get", "csv:handle")) || null; localCsv = (await kv("get", "csv:local")) || null; } catch (e) {}
+  showCsvInfo();
+})();
 try {
   const saved = JSON.parse(localStorage.getItem(STORE));
   if (saved) { setDef(saved.def, saved.name); setStatus("Loaded " + saved.name, "ok"); }

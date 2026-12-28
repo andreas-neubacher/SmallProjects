@@ -4,9 +4,13 @@ Standalone page (`form-filling.html`) that renders a form from a JSON definition
 
 ## Usage
 
-Two submit buttons: **Save** appends to the remembered CSV file (asks for a file only if none is remembered yet); **Append to CSV…** always opens the file picker, so a different file can be chosen (desktop Chrome/Edge: select an existing file; Android Chrome only offers a "save as" dialog, which creates a new file, so an existing file gets a `(1)` suffix – create the file once this way and keep using **Save**), and remembers that one for later **Save**s.
+**Select CSV…** chooses the CSV to write to; **Save** then appends the entered row to it.
 
-Tap **Select form…** and pick a form JSON file from the device. The form is stored in the browser (localStorage) and loaded automatically on every start, also in the installed app. Selecting another file replaces it. The CSV target is remembered too where the browser supports it (the browser asks to allow editing once per session; choose "Allow on every visit" if offered).
+- Desktop Chrome/Edge: the existing file is opened directly and written in place (the browser asks to allow editing once per session; choose "Allow on every visit" if offered).
+- Android Chrome (can't open files for writing): the file's content is imported into an in-app copy; **Save** appends to that copy and **Download CSV** exports the full file (the download may get a `(1)` suffix if the name exists).
+- Without a selected CSV, **Save** creates one (save dialog where supported, otherwise an in-app copy).
+
+The form and CSV selection are remembered and restored on the next start.
 
 The optional top-level `"csv"` property sets the suggested CSV name; otherwise it is the JSON file name with `.csv`.
 
