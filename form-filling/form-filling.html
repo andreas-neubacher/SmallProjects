@@ -171,14 +171,17 @@ async function appendRow(rowArr, forcePick) {
     if (forcePick) csvHandle = null;
     else if (!csvHandle) {
       try { csvHandle = (await kv("get", "csv:" + csvName)) || null; } catch (e) { csvHandle = null; }
-      if (csvHandle && (await csvHandle.requestPermission({ mode: "readwrite" })) !== "granted") csvHandle = null;
+      if (csvHandle) {
+        const opt = { mode: "readwrite" };
+        if ((await csvHandle.queryPermission(opt)) !== "granted" && (await csvHandle.requestPermission(opt)) !== "granted") csvHandle = null;
+      }
     }
     if (!csvHandle) {
-      // Picker lets the user select the existing CSV (or create it with the suggested name)
-      csvHandle = await window.showSaveFilePicker({
-        suggestedName: csvName,
-        types: [{ description: "CSV", accept: { "text/csv": [".csv"] } }]
-      });
+      const types = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
+      // The open picker selects an existing file; the save picker (only option on Android Chrome) creates a new one
+      // and renames it with a "(1)" suffix if the name already exists.
+      if (window.showOpenFilePicker) csvHandle = (await window.showOpenFilePicker({ types, multiple: false }))[0];
+      else csvHandle = await window.showSaveFilePicker({ suggestedName: csvName, types });
       kv("put", "csv:" + csvName, csvHandle).catch(() => {});
     }
     const file = await csvHandle.getFile();
