@@ -4,6 +4,8 @@ Standalone page (`form-filling.html`) that renders a form from a JSON definition
 
 ## Usage
 
+Two submit buttons: **Save** appends to the remembered CSV file (asks for a file only if none is remembered yet); **Append to CSV…** always opens the file picker, so a different file can be chosen, and remembers that one for later **Save**s.
+
 Tap **Select form…** and pick a form JSON file from the device. The form is stored in the browser (localStorage) and loaded automatically on every start, also in the installed app. Selecting another file replaces it. The CSV target is remembered too where the browser supports it (Chrome/Edge: asks for permission again on first save after a restart).
 
 The optional top-level `"csv"` property sets the suggested CSV name; otherwise it is the JSON file name with `.csv`.

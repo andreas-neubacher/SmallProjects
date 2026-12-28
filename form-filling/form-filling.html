@@ -135,8 +135,10 @@ function render(d) {
     f.appendChild(wrap);
   });
   const b = document.createElement("button");
-  b.type = "submit"; b.textContent = "Append to CSV";
-  f.appendChild(b);
+  b.type = "submit"; b.value = "save"; b.textContent = "Save";
+  const pk = document.createElement("button");
+  pk.type = "submit"; pk.value = "pick"; pk.className = "sec"; pk.textContent = "Append to CSV…";
+  f.append(b, document.createTextNode(" "), pk);
   const dl = document.createElement("button");
   dl.type = "button"; dl.className = "sec"; dl.id = "dlBtn"; dl.textContent = "Download collected CSV";
   dl.hidden = true; dl.onclick = download;
@@ -163,10 +165,11 @@ function setDef(d, name) {
   csvHandle = null;
 }
 
-async function appendRow(rowArr) {
+async function appendRow(rowArr, forcePick) {
   const header = def.fields.map(f => f.name);
   if (window.showSaveFilePicker || window.showOpenFilePicker) {
-    if (!csvHandle) {
+    if (forcePick) csvHandle = null;
+    else if (!csvHandle) {
       try { csvHandle = (await kv("get", "csv:" + csvName)) || null; } catch (e) { csvHandle = null; }
       if (csvHandle && (await csvHandle.requestPermission({ mode: "readwrite" })) !== "granted") csvHandle = null;
     }
@@ -209,7 +212,7 @@ $("form").addEventListener("submit", async e => {
   const missing = def.fields.find((fd, i) => fd.required && !values()[i]);
   if (missing) return setStatus("Required: " + (missing.label || missing.name), "err");
   try {
-    const msg = await appendRow(values());
+    const msg = await appendRow(values(), e.submitter && e.submitter.value === "pick");
     const keepDl = !$("dlBtn").hidden;
     resetForm();
     if (keepDl) $("dlBtn").hidden = false;
