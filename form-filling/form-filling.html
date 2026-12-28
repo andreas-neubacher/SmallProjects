@@ -25,6 +25,11 @@
   button.sec { background:#e5e7eb; color:#111; }
   #status { margin-top:8px; font-size:.9rem; min-height:1.2em; }
   .err { color:#b91c1c; } .ok { color:#15803d; }
+  #entries { margin-top:24px; border:2px dashed var(--border); background:#fafafa; }
+  #entries .wrap { overflow:auto; max-height:60vh; }
+  #entries table { border-collapse:collapse; font-size:.85rem; white-space:nowrap; }
+  #entries th, #entries td { border:1px solid var(--border); padding:4px 8px; text-align:left; vertical-align:top; }
+  #entries th { background:#e5e7eb; position:sticky; top:0; }
   .row { display:flex; gap:8px; align-items:end; }
   .row > div { flex:1; }
 </style>
@@ -45,6 +50,10 @@
     <h1 id="title">Form</h1>
     <form id="form" novalidate></form>
     <div id="status"></div>
+  </section>
+  <section id="entries">
+    <h1>Entries <span id="entryCount"></span></h1>
+    <div class="wrap"><table id="entryTable"></table></div>
   </section>
 </main>
 
@@ -170,7 +179,42 @@ const csvTypes = [{ description: "CSV", accept: { "text/csv": [".csv"] } }];
 
 function showFormInfo() { $("formInfo").textContent = formFile ? "Form: " + formFile : "No form selected."; }
 
+function parseCsv(t) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) {
+      if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && t[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+async function refreshEntries() {
+  const tbl = $("entryTable");
+  let text = "";
+  try {
+    if (csvHandle) text = await (await csvHandle.getFile()).text();
+    else if (localCsv) text = localCsv.text;
+  } catch (e) { text = ""; }
+  const rows = parseCsv(text.replace(/^\ufeff/, ""));
+  tbl.textContent = "";
+  $("entryCount").textContent = rows.length > 1 ? "(" + (rows.length - 1) + ")" : "";
+  if (!rows.length) { tbl.textContent = "No entries."; return; }
+  rows.forEach((r, i) => {
+    const tr = tbl.insertRow();
+    r.forEach(v => { const c = document.createElement(i ? "td" : "th"); c.textContent = v; tr.appendChild(c); });
+  });
+}
+
 function showCsvInfo() {
+  refreshEntries();
   const n = csvHandle ? csvHandle.name : localCsv ? localCsv.name : null;
   $("csvInfo").textContent = n ? "CSV: " + n + (localCsv ? " (in-app copy – use Download CSV to get the file)" : "") : "No CSV selected (Save will create one).";
   $("dlBtn").hidden = !localCsv;
@@ -254,6 +298,7 @@ $("form").addEventListener("submit", async e => {
   try {
     const msg = await appendRow(values());
     resetForm();
+    refreshEntries();
     setStatus(msg, "ok");
   } catch (err) {
     if (err.name !== "AbortError") setStatus("Save failed: " + err.message, "err");

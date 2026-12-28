@@ -12,6 +12,8 @@ Tap **Select form…** and pick a form JSON file from the device. It is stored i
 - Android Chrome (can't open files for writing): the file's content is imported into an in-app copy; **Save** appends to that copy and **Download CSV** exports the full file (the download may get a `(1)` suffix if the name exists).
 - Without a selected CSV, **Save** creates one (save dialog where supported, otherwise an in-app copy).
 
+The **Entries** list at the bottom of the page shows the rows of the selected CSV (oldest first) and refreshes after every save.
+
 The form and CSV selection are remembered and restored on the next start.
 
 The optional top-level `"csv"` property sets the suggested CSV name; otherwise it is the JSON file name with `.csv`.
