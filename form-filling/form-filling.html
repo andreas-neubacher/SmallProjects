@@ -190,7 +190,15 @@ async function appendRow(rowArr) {
   const header = def.fields.map(f => f.name);
   if (csvHandle) {
     if (!(await ensureWritable(csvHandle))) throw new Error("write permission denied");
-    const file = await csvHandle.getFile();
+    let file;
+    try { file = await csvHandle.getFile(); }
+    catch (e) {
+      // Stale handle: file moved, deleted, replaced, or not readable by the browser any more
+      csvHandle = null;
+      await kv("put", "csv:handle", null).catch(() => {});
+      showCsvInfo();
+      throw new Error("The CSV file is no longer accessible. Tap 'Select CSV…' to choose it again.");
+    }
     const existing = file.size > 0 ? await file.text() : "";
     let out = "";
     if (!existing) out += csvLine(header);
